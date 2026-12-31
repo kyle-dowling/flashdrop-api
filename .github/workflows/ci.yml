@@ -1,0 +1,64 @@
+name: FlashDrop CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: flashdrop
+          POSTGRES_PASSWORD: flashdrop_password
+          POSTGRES_DB: flashdrop_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U flashdrop -d flashdrop_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check & compile TypeScript
+        run: npm run build
+
+      - name: Push database schema
+        run: npx drizzle-kit push
+        env:
+          DATABASE_URL: postgres://flashdrop:flashdrop_password@localhost:5432/flashdrop_test
+
+      - name: Run integration tests
+        run: npm test
+        env:
+          DATABASE_URL: postgres://flashdrop:flashdrop_password@localhost:5432/flashdrop_test
+          REDIS_URL: redis://localhost:6379
+          JWT_SECRET: ci-test-secret
